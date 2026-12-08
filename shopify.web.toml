@@ -1,0 +1,8 @@
+roles = ["frontend", "backend"]
+webhooks_path = "/webhooks"
+
+[dev]
+port = 3000
+
+[commands]
+dev = "npx remix vite:dev"

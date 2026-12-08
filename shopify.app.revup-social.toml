@@ -1,0 +1,27 @@
+# Learn more about configuring your app at https://shopify.dev/docs/apps/tools/cli/configuration
+
+client_id = "e95e3523a9916d9895750bf14ab302b6"
+name = "Revup Social"
+application_url = "https://finishing-accustom-coauthor.ngrok-free.dev"
+embedded = true
+
+[build]
+automatically_update_urls_on_dev = true
+
+[webhooks]
+api_version = "2026-07"
+
+  [[webhooks.subscriptions]]
+  topics = [ "orders/paid" ]
+  uri = "/webhooks/orders_paid"
+
+[access_scopes]
+scopes = "read_customers,read_orders,read_products,write_products,write_app_proxy"
+
+[auth]
+redirect_urls = [ "https://finishing-accustom-coauthor.ngrok-free.dev/api/auth" ]
+
+[app_proxy]
+url = "https://finishing-accustom-coauthor.ngrok-free.dev/apps/revup"
+subpath = "revup"
+prefix = "apps"

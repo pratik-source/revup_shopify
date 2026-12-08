@@ -1,0 +1,186 @@
+{% if product %}
+  <style>
+    .revup-share-block {
+      margin-top: 16px;
+      width: 100%;
+      font-family: inherit;
+    }
+    .revup-share-trigger {
+      width: 100%;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 13px 24px;
+      font-size: 14px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      border-radius: 9999px;
+      border: 1px solid #000000;
+      background-color: #000000;
+      color: #ffffff;
+      cursor: pointer;
+      transition: opacity 0.15s ease, transform 0.1s ease;
+    }
+    .revup-share-trigger:hover:not(:disabled) {
+      opacity: 0.88;
+    }
+    .revup-share-trigger:disabled {
+      background-color: #e5e7eb;
+      border-color: #d1d5db;
+      color: #6b7280;
+      cursor: not-allowed;
+      opacity: 1;
+    }
+    .revup-login-note {
+      margin: 8px 0 0;
+      text-align: center;
+      font-size: 13px;
+      color: #6b7280;
+    }
+    .revup-login-note a {
+      color: #111827;
+      font-weight: 600;
+      text-decoration: underline;
+    }
+    .revup-share-result {
+      margin-top: 12px;
+      padding: 12px;
+      border: 1px solid #e5e7eb;
+      border-radius: 14px;
+      background-color: #f9fafb;
+    }
+    .revup-share-result[hidden] {
+      display: none !important;
+    }
+    .revup-link-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .revup-share-link {
+      flex: 1;
+      min-width: 0;
+      height: 38px;
+      padding: 0 12px;
+      font-size: 13px;
+      color: #111827;
+      background-color: #ffffff;
+      border: 1px solid #d1d5db;
+      border-radius: 9999px;
+      outline: none;
+    }
+    .revup-copy-link {
+      height: 38px;
+      padding: 0 16px;
+      font-size: 13px;
+      font-weight: 600;
+      color: #ffffff;
+      background-color: #111827;
+      border: none;
+      border-radius: 9999px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: opacity 0.15s ease;
+    }
+    .revup-copy-link:hover {
+      opacity: 0.88;
+    }
+    .revup-social-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-top: 10px;
+    }
+    .revup-social-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      height: 38px;
+      padding: 0 14px;
+      font-size: 13px;
+      font-weight: 600;
+      text-decoration: none;
+      border-radius: 9999px;
+      color: #ffffff;
+      transition: opacity 0.15s ease;
+    }
+    .revup-social-btn:hover {
+      opacity: 0.9;
+    }
+    .revup-whatsapp {
+      background-color: #16a34a;
+    }
+    .revup-facebook {
+      background-color: #1877f2;
+    }
+    .revup-share-message {
+      margin: 8px 0 0;
+      font-size: 12px;
+      font-weight: 500;
+      color: #16a34a;
+      text-align: center;
+    }
+    .revup-share-message:empty {
+      display: none;
+    }
+  </style>
+
+  <div
+    class="revup-share-block"
+    data-product-gid="gid://shopify/Product/{{ product.id }}"
+    data-product-handle="{{ product.handle }}"
+    data-product-title="{{ product.title | escape }}"
+    data-product-description="{{ product.description | strip_html | truncate: 180 | escape }}"
+    data-customer-id="{% if customer %}{{ customer.id }}{% endif %}"
+    hidden
+  >
+    {% if customer %}
+      <button type="button" class="revup-share-trigger revup-share-button">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="18" cy="5" r="3"></circle>
+          <circle cx="6" cy="12" r="3"></circle>
+          <circle cx="18" cy="19" r="3"></circle>
+          <line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line>
+          <line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line>
+        </svg>
+        <span>Revup Share</span>
+      </button>
+
+      <div class="revup-share-result" hidden>
+        <div class="revup-link-row">
+          <input type="text" class="revup-share-link" readonly aria-label="Referral link">
+          <button type="button" class="revup-copy-link">Copy</button>
+        </div>
+        <div class="revup-social-row">
+          <a class="revup-social-btn revup-whatsapp" target="_blank" rel="noopener">WhatsApp</a>
+          <a class="revup-social-btn revup-facebook" target="_blank" rel="noopener">Facebook</a>
+        </div>
+        <p class="revup-share-message"></p>
+      </div>
+    {% else %}
+      <button type="button" class="revup-share-trigger revup-share-button" disabled aria-disabled="true">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="18" cy="5" r="3"></circle>
+          <circle cx="6" cy="12" r="3"></circle>
+          <circle cx="18" cy="19" r="3"></circle>
+          <line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line>
+          <line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line>
+        </svg>
+        <span>Revup Share</span>
+      </button>
+      <p class="revup-login-note">
+        <a href="{{ routes.account_login_url }}?return_url={{ request.path | url_encode }}">Login to continue</a>
+      </p>
+    {% endif %}
+  </div>
+  <script src="{{ 'revup-share.js' | asset_url }}" defer></script>
+{% endif %}
+
+{% schema %}
+{
+  "name": "Revup Share",
+  "target": "section",
+  "settings": []
+}
+{% endschema %}
