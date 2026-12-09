@@ -14,7 +14,6 @@
     return token ? decodeURIComponent(token) : "";
   }
 
-  // Save ?revup_ref=<token> to cookie (for multi-level re-sharing) and cart attributes (for checkout)
   var originalFetch = window.fetch;
 
   function syncCartAttribute(token) {
@@ -159,6 +158,174 @@
     return originalSend.call(this, body);
   };
 
+  // Resolve the currently selected variant ID across Dawn, Horizon, and standard themes
+  function getSelectedVariantId() {
+    var urlVariant = new URLSearchParams(window.location.search).get("variant");
+    if (urlVariant) return urlVariant;
+
+    var idInput =
+      document.querySelector("product-form-component [name='id']") ||
+      document.querySelector("product-form [name='id']") ||
+      document.querySelector("form[action*='/cart/add'] [name='id']") ||
+      document.querySelector("input[name='id']");
+    if (idInput && idInput.value) return idInput.value;
+
+    if (
+      window.ShopifyAnalytics &&
+      window.ShopifyAnalytics.meta &&
+      window.ShopifyAnalytics.meta.selectedVariantId
+    ) {
+      return String(window.ShopifyAnalytics.meta.selectedVariantId);
+    }
+
+    var scripts = document.querySelectorAll("script[type='application/json']");
+    for (var i = 0; i < scripts.length; i++) {
+      try {
+        var parsed = JSON.parse(scripts[i].textContent || "");
+        if (parsed && parsed.id && String(parsed.id).length >= 10) {
+          return String(parsed.id);
+        }
+        if (Array.isArray(parsed) && parsed[0] && parsed[0].id) {
+          return String(parsed[0].id);
+        }
+      } catch (e) {}
+    }
+    return "";
+  }
+
+  function getSelectedQuantity() {
+    var qtyInput =
+      document.querySelector("product-form-component [name='quantity']") ||
+      document.querySelector("quantity-input [name='quantity']") ||
+      document.querySelector("input[name='quantity']");
+    var qty = qtyInput ? Number(qtyInput.value) : 1;
+    return qty > 0 ? qty : 1;
+  }
+
+  function findBuyNowTargets() {
+    var targets = Array.prototype.slice.call(
+      document.querySelectorAll(
+        "shopify-accelerated-checkout, shopify-payment-button, .shopify-payment-button, [data-shopify='payment-button']",
+      ),
+    );
+    if (targets.length > 0) return targets;
+
+    var buttons = document.querySelectorAll("button, [role='button']");
+    for (var i = 0; i < buttons.length; i++) {
+      var b = buttons[i];
+      if (b.classList.contains("revup-buy-now-btn")) continue;
+      var label = (b.textContent || "").trim().toLowerCase();
+      if (label === "buy it now" || label === "buy now") {
+        targets.push(b);
+      }
+    }
+    return targets;
+  }
+
+  // Replace Shopify's dynamic checkout with a token-preserving Buy It Now button when referred
+  function setupReferredBuyNow() {
+    var token = getToken();
+    if (!token) return;
+
+    if (!document.getElementById("revup-hide-native-buy-now")) {
+      var style = document.createElement("style");
+      style.id = "revup-hide-native-buy-now";
+      style.textContent =
+        "shopify-accelerated-checkout, shopify-payment-button, .shopify-payment-button, [data-shopify='payment-button'] { display: none !important; }";
+      document.head.appendChild(style);
+    }
+
+    var containers = findBuyNowTargets();
+
+    for (var i = 0; i < containers.length; i++) {
+      var container = containers[i];
+      if (container.dataset.revupBuyNowBound === "1") continue;
+      container.dataset.revupBuyNowBound = "1";
+
+      container.style.display = "none";
+
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.textContent = "Buy it now";
+      btn.className =
+        "button button--primary button--full-width revup-buy-now-btn";
+      btn.style.cssText =
+        "width:100%;margin-top:8px;padding:14px 20px;font-weight:600;cursor:pointer;";
+
+      btn.addEventListener("click", async function () {
+        var activeToken = getToken();
+        var variantId = getSelectedVariantId();
+        var quantity = getSelectedQuantity();
+
+        if (!variantId) {
+          var handleMatch = window.location.pathname.match(
+            /\/products\/([^/?#]+)/,
+          );
+          if (handleMatch && handleMatch[1]) {
+            try {
+              var prodRes = await originalFetch(
+                "/products/" + handleMatch[1] + ".js",
+              );
+              var prodJson = await prodRes.json();
+              if (prodJson && prodJson.variants && prodJson.variants[0]) {
+                variantId = String(prodJson.variants[0].id);
+              }
+            } catch (e) {}
+          }
+        }
+
+        console.log("[REVUP BUY NOW]", {
+          activeToken: activeToken,
+          variantId: variantId,
+          quantity: quantity,
+        });
+
+        if (!variantId) {
+          alert("Could not detect product variant. Please use Add to cart.");
+          return;
+        }
+
+        btn.disabled = true;
+        btn.textContent = "Redirecting to checkout...";
+
+        try {
+          await originalFetch("/cart/clear.js", { method: "POST" });
+          await originalFetch("/cart/add.js", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              items: [
+                {
+                  id: Number(variantId),
+                  quantity: quantity,
+                  properties: { _revup_share_token: activeToken },
+                },
+              ],
+            }),
+          });
+          await originalFetch("/cart/update.js", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              attributes: { _revup_share_token: activeToken },
+            }),
+          });
+          window.location.href = "/checkout";
+        } catch (err) {
+          window.location.href =
+            "/cart/" +
+            encodeURIComponent(variantId) +
+            ":" +
+            encodeURIComponent(quantity) +
+            "?attributes[_revup_share_token]=" +
+            encodeURIComponent(activeToken);
+        }
+      });
+
+      container.parentNode.insertBefore(btn, container.nextSibling);
+    }
+  }
+
   // Share button click handlers
   document.addEventListener("click", async function (event) {
     var shareButton = event.target.closest(".revup-share-button");
@@ -179,6 +346,9 @@
 
       var response = await fetch("/apps/revup/share", {
         method: "POST",
+        headers: {
+          "ngrok-skip-browser-warning": "1",
+        },
         body: form,
       });
       var payload = await response.json();
@@ -249,7 +419,6 @@
   );
 
   // Initialize block visibility based on product configuration status
-  // Initialize block visibility based on product configuration status
   async function init() {
     var blocks = document.querySelectorAll(".revup-share-block");
     for (var i = 0; i < blocks.length; i++) {
@@ -287,9 +456,21 @@
     }
   }
 
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", init);
-  } else {
+  function start() {
     init();
+    setupReferredBuyNow();
+
+    if (typeof MutationObserver !== "undefined" && document.body) {
+      var observer = new MutationObserver(function () {
+        setupReferredBuyNow();
+      });
+      observer.observe(document.body, { childList: true, subtree: true });
+    }
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", start);
+  } else {
+    start();
   }
 })();

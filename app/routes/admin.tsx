@@ -5,12 +5,27 @@ import {
   useLocation,
 } from "@remix-run/react";
 import type { LoaderFunctionArgs } from "@remix-run/node";
-import { authenticate } from "../shopify.server";
+import { authenticate, registerWebhooks } from "../shopify.server";
 import { Page, Tabs, Box } from "@shopify/polaris";
+
 export async function loader({ request }: LoaderFunctionArgs) {
-  await authenticate.admin(request);
+  const { session } = await authenticate.admin(request);
+
+  try {
+    console.log("[REVUP ADMIN LOADER]", {
+      shop: session.shop,
+      appUrl:
+        process.env.SHOPIFY_APP_URL || process.env.APP_URL || process.env.HOST,
+    });
+    const reg = await registerWebhooks({ session });
+    console.log("[REVUP REGISTER WEBHOOKS]", JSON.stringify(reg));
+  } catch (err) {
+    console.error("[REVUP REGISTER WEBHOOKS ERROR]", err);
+  }
+
   return { ok: true };
 }
+
 export default function AppLayout() {
   useLoaderData<typeof loader>();
   const navigate = useNavigate();
@@ -59,14 +74,11 @@ export default function AppLayout() {
       title="Revup Social"
       subtitle="Referral-chain sharing and commission tracking"
     >
-      {" "}
       <Tabs tabs={tabs} selected={selectedTab} onSelect={handleTabChange}>
-        {" "}
         <Box paddingBlockStart="400">
-          {" "}
-          <Outlet />{" "}
-        </Box>{" "}
-      </Tabs>{" "}
+          <Outlet />
+        </Box>
+      </Tabs>
     </Page>
   );
 }

@@ -50,6 +50,9 @@ export async function action({ request }: ActionFunctionArgs) {
         nodes {
           id
           currencyCode
+          customer {
+            id
+          }
           customAttributes {
             key
             value
@@ -101,6 +104,7 @@ export async function action({ request }: ActionFunctionArgs) {
       shop: session.shop,
       orderGid: order.id,
       currency: order.currencyCode || "INR",
+      buyerCustomerId: order.customer?.id || "",
       lineItems,
     });
   }

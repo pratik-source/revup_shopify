@@ -49,10 +49,15 @@ export async function action({ request }: ActionFunctionArgs) {
     };
   });
 
+  const buyerCustomerId = String(
+    payload.customer?.admin_graphql_api_id || payload.customer?.id || "",
+  );
+
   const created = await calculateOrderCommissions({
     shop,
     orderGid,
     currency,
+    buyerCustomerId,
     lineItems,
   });
 

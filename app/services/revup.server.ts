@@ -7,6 +7,14 @@ type ChainShare = {
   parentShareId: string | null;
 };
 
+function normalizeCustomerId(customerId?: string | number | null): string {
+  if (customerId === null || customerId === undefined) return "";
+  const raw = String(customerId).trim();
+  if (!raw) return "";
+  const parts = raw.split("/");
+  return parts[parts.length - 1] || raw;
+}
+
 export async function createShare({
   shop,
   productGid,
@@ -20,11 +28,23 @@ export async function createShare({
   sharerCustomerId: string;
   parentToken?: string | null;
 }) {
+  const normalizedSharer = normalizeCustomerId(sharerCustomerId);
   const parent = parentToken
     ? await prisma.revupShare.findFirst({
         where: { shop, token: parentToken, productGid },
       })
     : null;
+
+  // Prevent self-chaining: if a user opens their own share link and clicks Share again,
+  // keep their original parentShareId instead of making themselves their own parent.
+  const isSelfParent =
+    parent &&
+    normalizedSharer &&
+    normalizeCustomerId(parent.sharerCustomerId) === normalizedSharer;
+
+  const resolvedParentShareId = isSelfParent
+    ? parent.parentShareId
+    : parent?.id;
 
   return prisma.revupShare.create({
     data: {
@@ -32,7 +52,7 @@ export async function createShare({
       productGid,
       productHandle,
       sharerCustomerId,
-      parentShareId: parent?.id,
+      parentShareId: resolvedParentShareId,
       token: crypto.randomBytes(24).toString("hex"),
     },
   });
@@ -91,11 +111,13 @@ export async function calculateOrderCommissions({
   shop,
   orderGid,
   currency,
+  buyerCustomerId,
   lineItems,
 }: {
   shop: string;
   orderGid: string;
   currency: string;
+  buyerCustomerId?: string | number | null;
   lineItems: Array<{
     productGid: string;
     amount: number;
@@ -107,6 +129,7 @@ export async function calculateOrderCommissions({
     return 0;
   }
 
+  const normalizedBuyerId = normalizeCustomerId(buyerCustomerId);
   let created = 0;
   const groups = new Map<string, { amount: number; chains: ChainShare[][] }>();
 
@@ -128,6 +151,14 @@ export async function calculateOrderCommissions({
       continue;
     }
 
+    // If the direct sharer (chain[0]) is the buyer themselves, block self-referral on this item
+    if (
+      normalizedBuyerId &&
+      normalizeCustomerId(chain[0].sharerCustomerId) === normalizedBuyerId
+    ) {
+      continue;
+    }
+
     if (!groups.has(item.productGid)) {
       groups.set(item.productGid, { amount: 0, chains: [] });
     }
@@ -146,10 +177,11 @@ export async function calculateOrderCommissions({
       continue;
     }
 
-    const directUsers = uniqueDirectUsers(group.chains);
+    const directUsers = uniqueDirectUsers(group.chains, normalizedBuyerId);
     const throughoutUsers = uniqueThroughoutUsers(
       group.chains,
       Object.keys(directUsers),
+      normalizedBuyerId,
     );
     const directPool = percentage(group.amount, product.directCommissionPct);
     const throughoutPool = percentage(
@@ -199,12 +231,19 @@ export async function calculateOrderCommissions({
   return created;
 }
 
-function uniqueDirectUsers(chains: ChainShare[][]) {
+function uniqueDirectUsers(chains: ChainShare[][], normalizedBuyerId: string) {
   const users: Record<string, string> = {};
 
   for (const chain of chains) {
     const direct = chain[0];
-    if (direct && !users[direct.sharerCustomerId]) {
+    if (!direct) continue;
+    if (
+      normalizedBuyerId &&
+      normalizeCustomerId(direct.sharerCustomerId) === normalizedBuyerId
+    ) {
+      continue;
+    }
+    if (!users[direct.sharerCustomerId]) {
       users[direct.sharerCustomerId] = direct.id;
     }
   }
@@ -215,13 +254,22 @@ function uniqueDirectUsers(chains: ChainShare[][]) {
 function uniqueThroughoutUsers(
   chains: ChainShare[][],
   directCustomerIds: string[],
+  normalizedBuyerId: string,
 ) {
   const users: Record<string, string> = {};
+  const normalizedDirectIds = new Set(
+    directCustomerIds.map((id) => normalizeCustomerId(id)),
+  );
 
   for (const chain of chains) {
     for (const share of chain.slice(1)) {
+      const normalizedSharer = normalizeCustomerId(share.sharerCustomerId);
+      if (normalizedBuyerId && normalizedSharer === normalizedBuyerId) {
+        continue;
+      }
       if (
         !directCustomerIds.includes(share.sharerCustomerId) &&
+        !normalizedDirectIds.has(normalizedSharer) &&
         !users[share.sharerCustomerId]
       ) {
         users[share.sharerCustomerId] = share.id;
