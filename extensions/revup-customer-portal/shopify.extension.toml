@@ -1,0 +1,15 @@
+api_version = "2026-01"
+
+[[extensions]]
+name = "Revup Customer Portal"
+handle = "revup-customer-portal"
+uid = "01a2596e-3d9f-7e06-a496-9cc1877a1f48"
+type = "ui_extension"
+
+[[extensions.targeting]]
+module = "./src/CustomerPortalPage.jsx"
+target = "customer-account.page.render"
+
+[extensions.capabilities]
+api_access = true
+network_access = true
