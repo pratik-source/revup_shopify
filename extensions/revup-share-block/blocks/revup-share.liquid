@@ -1,25 +1,28 @@
 {% if product %}
   <style>
     .revup-share-block {
-      margin-top: 16px;
+      margin-top: 12px;
       width: 100%;
+      box-sizing: border-box;
       font-family: inherit;
     }
     .revup-share-trigger {
       width: 100%;
+      min-height: 48px;
       display: inline-flex;
       align-items: center;
       justify-content: center;
       gap: 8px;
-      padding: 13px 24px;
+      padding: 12px 24px;
       font-size: 14px;
-      font-weight: 600;
-      letter-spacing: 0.02em;
-      border-radius: 9999px;
+      font-weight: 500;
+      letter-spacing: 0.01em;
+      border-radius: 12px;
       border: 1px solid #000000;
       background-color: #000000;
       color: #ffffff;
       cursor: pointer;
+      box-sizing: border-box;
       transition: opacity 0.15s ease, transform 0.1s ease;
     }
     .revup-share-trigger:hover:not(:disabled) {
@@ -47,7 +50,7 @@
       margin-top: 12px;
       padding: 12px;
       border: 1px solid #e5e7eb;
-      border-radius: 14px;
+      border-radius: 12px;
       background-color: #f9fafb;
     }
     .revup-share-result[hidden] {
@@ -61,24 +64,24 @@
     .revup-share-link {
       flex: 1;
       min-width: 0;
-      height: 38px;
+      height: 40px;
       padding: 0 12px;
       font-size: 13px;
       color: #111827;
       background-color: #ffffff;
       border: 1px solid #d1d5db;
-      border-radius: 9999px;
+      border-radius: 10px;
       outline: none;
     }
     .revup-copy-link {
-      height: 38px;
+      height: 40px;
       padding: 0 16px;
       font-size: 13px;
       font-weight: 600;
       color: #ffffff;
       background-color: #111827;
       border: none;
-      border-radius: 9999px;
+      border-radius: 10px;
       cursor: pointer;
       white-space: nowrap;
       transition: opacity 0.15s ease;
@@ -96,12 +99,12 @@
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      height: 38px;
+      height: 40px;
       padding: 0 14px;
       font-size: 13px;
       font-weight: 600;
       text-decoration: none;
-      border-radius: 9999px;
+      border-radius: 10px;
       color: #ffffff;
       transition: opacity 0.15s ease;
     }
@@ -174,6 +177,59 @@
       </p>
     {% endif %}
   </div>
+
+  <script>
+    (function () {
+      function placeRevupUnderBuyButtons() {
+        var block = document.querySelector(".revup-share-block");
+        if (!block || block.dataset.revupPlaced === "true") return;
+
+        // Target Horizon's buy-buttons block, dynamic checkout container, or product form
+        var buyButtonsTarget =
+          document.querySelector(".buy-buttons-block") ||
+          document.querySelector("product-form-component") ||
+          document.querySelector(".shopify-payment-button") ||
+          document.querySelector('form[action*="/cart/add"]');
+
+        if (!buyButtonsTarget) return;
+
+        // Walk up to the direct block wrapper inside the product details column if present
+        var wrapper =
+          buyButtonsTarget.closest(".buy-buttons-block") ||
+          buyButtonsTarget.closest(".product-form") ||
+          buyButtonsTarget.parentElement;
+
+        if (wrapper && wrapper.parentNode) {
+          wrapper.parentNode.insertBefore(block, wrapper.nextSibling);
+          block.dataset.revupPlaced = "true";
+
+          // Match exact height and border radius of the Buy it now button if rendered
+          var dynamicBtn =
+            wrapper.querySelector(".shopify-payment-button__button--unbranded") ||
+            wrapper.querySelector('button[type="submit"]');
+          var trigger = block.querySelector(".revup-share-trigger");
+
+          if (dynamicBtn && trigger) {
+            var styles = window.getComputedStyle(dynamicBtn);
+            if (styles.height && styles.height !== "0px") {
+              trigger.style.height = styles.height;
+              trigger.style.minHeight = styles.height;
+            }
+            if (styles.borderRadius) {
+              trigger.style.borderRadius = styles.borderRadius;
+            }
+          }
+        }
+      }
+
+      if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", placeRevupUnderBuyButtons);
+      } else {
+        placeRevupUnderBuyButtons();
+      }
+      document.addEventListener("shopify:section:load", placeRevupUnderBuyButtons);
+    })();
+  </script>
   <script src="{{ 'revup-share.js' | asset_url }}" defer></script>
 {% endif %}
 

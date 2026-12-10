@@ -12,11 +12,18 @@ const shopify = shopifyApp({
   apiKey: process.env.SHOPIFY_API_KEY || "",
   apiSecretKey: process.env.SHOPIFY_API_SECRET || "",
   apiVersion: ApiVersion.July25,
-  scopes: (process.env.SCOPES || "read_products,write_products").split(","),
-  appUrl: process.env.APP_URL || process.env.HOST || "",
+  scopes: (
+    process.env.SCOPES ||
+    "read_products,write_products,read_orders,read_customers,write_app_proxy,read_themes,read_online_store_navigation"
+  ).split(","),
+  appUrl:
+    process.env.SHOPIFY_APP_URL ||
+    process.env.APP_URL ||
+    process.env.HOST ||
+    "",
   authPathPrefix: "/auth",
   sessionStorage: new PrismaSessionStorage(prisma),
-  distribution: AppDistribution.SingleMerchant,
+  distribution: AppDistribution.AppStore,
   webhooks: {
     ORDERS_PAID: {
       deliveryMethod: DeliveryMethod.Http,
@@ -25,12 +32,17 @@ const shopify = shopifyApp({
   },
   hooks: {
     afterAuth: async ({ session }) => {
-      const res = await shopify.registerWebhooks({ session });
-      console.log("[REVUP REGISTER WEBHOOKS]", JSON.stringify(res));
+      try {
+        const res = await shopify.registerWebhooks({ session });
+        console.log("[REVUP REGISTER WEBHOOKS]", JSON.stringify(res));
+      } catch (err) {
+        console.error("[REVUP AFTER_AUTH WEBHOOKS WARNING]", err);
+      }
     },
   },
   future: {
     unstable_newEmbeddedAuthStrategy: true,
+    expiringOfflineAccessTokens: true,
   },
 });
 

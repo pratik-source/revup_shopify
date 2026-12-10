@@ -8,55 +8,57 @@ datasource db {
 }
 
 model Session {
-  id            String    @id
-  shop          String
-  state         String
-  isOnline      Boolean   @default(false)
-  scope         String?
-  expires       DateTime?
-  accessToken   String
-  userId        BigInt?
-  firstName     String?
-  lastName      String?
-  email         String?
-  accountOwner  Boolean   @default(false)
-  locale        String?
-  collaborator  Boolean?  @default(false)
-  emailVerified Boolean?  @default(false)
+  id                  String    @id
+  shop                String
+  state               String
+  isOnline            Boolean   @default(false)
+  scope               String?
+  expires             DateTime?
+  accessToken         String
+  userId              BigInt?
+  firstName           String?
+  lastName            String?
+  email               String?
+  accountOwner        Boolean   @default(false)
+  locale              String?
+  collaborator        Boolean?  @default(false)
+  emailVerified       Boolean?  @default(false)
+  refreshToken        String?
+  refreshTokenExpires DateTime?
 }
 
 model RevupProduct {
-  id                     String   @id @default(cuid())
-  shop                   String
-  productGid             String
-  productTitle           String?
-  isRevup                Boolean  @default(false)
-  totalCommissionPct     Float    @default(0)
-  directCommissionPct    Float    @default(0)
-  throughoutCommissionPct Float   @default(0)
-  createdAt              DateTime @default(now())
-  updatedAt              DateTime @updatedAt
+  id                      String   @id @default(cuid())
+  shop                    String
+  productGid              String
+  productTitle            String?
+  isRevup                 Boolean  @default(false)
+  totalCommissionPct      Float    @default(0)
+  directCommissionPct     Float    @default(0)
+  throughoutCommissionPct Float    @default(0)
+  createdAt               DateTime @default(now())
+  updatedAt               DateTime @updatedAt
 
   @@unique([shop, productGid])
   @@index([shop])
 }
 
 model RevupShare {
-  id             String    @id @default(cuid())
-  shop           String
-  token          String    @unique
-  productGid     String
-  productHandle  String?
-  sharerCustomerId String
-  parentShareId  String?
+  id                String    @id @default(cuid())
+  shop              String
+  token             String    @unique
+  productGid        String
+  productHandle     String?
+  sharerCustomerId  String
+  parentShareId     String?
   clickedCustomerId String?
-  clickedAt      DateTime?
-  orderGid       String?
-  createdAt      DateTime  @default(now())
+  clickedAt         DateTime?
+  orderGid          String?
+  createdAt         DateTime  @default(now())
 
-  parent         RevupShare? @relation("ShareChain", fields: [parentShareId], references: [id])
-  children       RevupShare[] @relation("ShareChain")
-  commissions    Commission[]
+  parent      RevupShare?  @relation("ShareChain", fields: [parentShareId], references: [id])
+  children    RevupShare[] @relation("ShareChain")
+  commissions Commission[]
 
   @@index([shop, productGid])
   @@index([shop, sharerCustomerId])
@@ -74,7 +76,7 @@ model Commission {
   sourceShareId  String
   createdAt      DateTime @default(now())
 
-  sourceShare    RevupShare @relation(fields: [sourceShareId], references: [id])
+  sourceShare RevupShare @relation(fields: [sourceShareId], references: [id])
 
   @@index([shop, customerId])
   @@index([shop, orderGid])
@@ -92,28 +94,28 @@ model BankAccount {
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
-  withdrawals   Withdrawal[]
+  withdrawals Withdrawal[]
 
   @@index([shop, customerId])
 }
 
 model Withdrawal {
-  id            String   @id @default(cuid())
+  id            String    @id @default(cuid())
   shop          String
   customerId    String
   bankAccountId String
   amount        Float
   currency      String
-  status        String   @default("requested")
+  status        String    @default("requested")
   bankName      String
   branchName    String
   ifscCode      String
   accountNumber String
   accountName   String
-  requestedAt   DateTime @default(now())
+  requestedAt   DateTime  @default(now())
   processedAt   DateTime?
 
-  bankAccount   BankAccount @relation(fields: [bankAccountId], references: [id])
+  bankAccount BankAccount @relation(fields: [bankAccountId], references: [id])
 
   @@index([shop, customerId])
   @@index([shop, status])

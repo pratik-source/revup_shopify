@@ -12,11 +12,17 @@ automatically_update_urls_on_dev = true
 api_version = "2026-07"
 
   [[webhooks.subscriptions]]
-  topics = [ "orders/paid" ]
+  topics = ["orders/paid"]
   uri = "/webhooks/orders_paid"
 
+  [[webhooks.subscriptions]]
+  topics = ["app/uninstalled"]
+  uri = "/webhooks/app/uninstalled"
+
 [access_scopes]
-scopes = "read_customers,read_orders,read_products,write_products,write_app_proxy"
+scopes = "read_products,write_products,read_orders,read_customers,write_app_proxy,read_themes,read_online_store_navigation"
+optional_scopes = [ ]
+use_legacy_install_flow = false
 
 [auth]
 redirect_urls = [ "https://finishing-accustom-coauthor.ngrok-free.dev/api/auth" ]
@@ -25,3 +31,9 @@ redirect_urls = [ "https://finishing-accustom-coauthor.ngrok-free.dev/api/auth" 
 url = "https://finishing-accustom-coauthor.ngrok-free.dev/apps/revup"
 subpath = "revup"
 prefix = "apps"
+
+[network_access]
+allowed_sources = [
+  "https://finishing-accustom-coauthor.ngrok-free.dev"
+]
+allowed_navigation_hosts = [ ]
