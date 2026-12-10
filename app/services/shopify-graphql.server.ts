@@ -1,25 +1,52 @@
-export async function getProducts(admin: { graphql: (query: string, options?: unknown) => Promise<Response> }) {
-  const response = await admin.graphql(`
-    query RevupProducts {
-      products(first: 50, sortKey: UPDATED_AT, reverse: true) {
+export async function getProducts(
+  admin: any,
+  {
+    limit = 10,
+    cursor = null,
+  }: { limit?: number; cursor?: string | null } = {},
+) {
+  const response = await admin.graphql(
+    `#graphql
+    query GetProductsPage($first: Int!, $after: String) {
+      products(first: $first, after: $after, sortKey: TITLE) {
         nodes {
           id
           title
-          handle
+        }
+        pageInfo {
+          hasNextPage
+          endCursor
         }
       }
-    }
-  `);
-  const json = await response.json();
-  return json.data.products.nodes as Array<{ id: string; title: string; handle: string }>;
+    }`,
+    {
+      variables: {
+        first: limit,
+        after: cursor,
+      },
+    },
+  );
+
+  const payload = await response.json();
+  const connection = payload?.data?.products;
+
+  return {
+    products: connection?.nodes || [],
+    pageInfo: {
+      hasNextPage: Boolean(connection?.pageInfo?.hasNextPage),
+      endCursor: connection?.pageInfo?.endCursor || null,
+    },
+  };
 }
 
 export async function getCustomers(
   admin: { graphql: (query: string, options?: unknown) => Promise<Response> },
-  customerIds: string[]
+  customerIds: string[],
 ) {
   if (customerIds.length === 0) return {};
-  const gids = customerIds.map((id) => (id.startsWith("gid://") ? id : `gid://shopify/Customer/${id}`));
+  const gids = customerIds.map((id) =>
+    id.startsWith("gid://") ? id : `gid://shopify/Customer/${id}`,
+  );
 
   try {
     const response = await admin.graphql(
@@ -32,7 +59,7 @@ export async function getCustomers(
           }
         }
       }`,
-      { variables: { ids: gids } }
+      { variables: { ids: gids } },
     );
 
     const json = await response.json();
@@ -59,7 +86,7 @@ export async function getCustomers(
 
 export async function getProductTitles(
   admin: { graphql: (query: string, options?: unknown) => Promise<Response> },
-  productGids: string[]
+  productGids: string[],
 ) {
   if (productGids.length === 0) return {};
   const uniqGids = [...new Set(productGids)];
@@ -74,7 +101,7 @@ export async function getProductTitles(
           }
         }
       }`,
-      { variables: { ids: uniqGids } }
+      { variables: { ids: uniqGids } },
     );
 
     const json = await response.json();

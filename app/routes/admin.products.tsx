@@ -1,18 +1,40 @@
 import type { ActionFunctionArgs, LoaderFunctionArgs } from "@remix-run/node";
-import { Form, useLoaderData, useNavigation } from "@remix-run/react";
-import { useState } from "react";
+import { useLoaderData, useFetcher } from "@remix-run/react";
+import { useState, useEffect, useRef } from "react";
 import { authenticate } from "../shopify.server";
 import prisma from "../db.server";
 import { getProducts } from "../services/shopify-graphql.server";
-import { Card, Text, Checkbox, TextField, Button, BlockStack, InlineStack, Grid, Banner } from "@shopify/polaris";
+import {
+  Card,
+  Text,
+  Checkbox,
+  TextField,
+  Button,
+  BlockStack,
+  InlineStack,
+  Grid,
+  Banner,
+  Spinner,
+  Box,
+} from "@shopify/polaris";
+
+const PAGE_LIMIT = 10;
 
 export async function loader({ request }: LoaderFunctionArgs) {
   const { admin, session } = await authenticate.admin(request);
-  const products = await getProducts(admin);
-  const settings = await prisma.revupProduct.findMany({ where: { shop: session.shop } });
-  const settingsByProduct = Object.fromEntries(settings.map((item) => [item.productGid, item]));
+  const url = new URL(request.url);
+  const cursor = url.searchParams.get("cursor");
 
-  return { products, settingsByProduct };
+  const [{ products, pageInfo }, settings] = await Promise.all([
+    getProducts(admin, { limit: PAGE_LIMIT, cursor }),
+    prisma.revupProduct.findMany({ where: { shop: session.shop } }),
+  ]);
+
+  const settingsByProduct = Object.fromEntries(
+    settings.map((item) => [item.productGid, item]),
+  );
+
+  return { products, pageInfo, settingsByProduct };
 }
 
 export async function action({ request }: ActionFunctionArgs) {
@@ -23,8 +45,13 @@ export async function action({ request }: ActionFunctionArgs) {
   const isRevup = form.get("isRevup") === "true";
   const totalCommissionPct = clampPercent(form.get("totalCommissionPct"));
   const directCommissionPct = clampPercent(form.get("directCommissionPct"));
-  const throughoutCommissionPct = clampPercent(form.get("throughoutCommissionPct"));
-  const normalizedTotalCommissionPct = Math.max(totalCommissionPct, directCommissionPct + throughoutCommissionPct);
+  const throughoutCommissionPct = clampPercent(
+    form.get("throughoutCommissionPct"),
+  );
+  const normalizedTotalCommissionPct = Math.max(
+    totalCommissionPct,
+    directCommissionPct + throughoutCommissionPct,
+  );
 
   await prisma.revupProduct.upsert({
     where: { shop_productGid: { shop: session.shop, productGid } },
@@ -46,29 +73,138 @@ export async function action({ request }: ActionFunctionArgs) {
     },
   });
 
-  return null;
+  return { ok: true };
 }
 
 export default function Products() {
-  const { products, settingsByProduct } = useLoaderData<typeof loader>();
+  const initialData = useLoaderData<typeof loader>();
+  const paginationFetcher = useFetcher<typeof loader>();
+
+  const [items, setItems] = useState(initialData.products);
+  const [settingsMap, setSettingsMap] = useState(initialData.settingsByProduct);
+  const [pageInfo, setPageInfo] = useState(initialData.pageInfo);
+
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
+
+  // Sync if initial loader revalidates after a save
+  useEffect(() => {
+    setSettingsMap((prev) => ({
+      ...prev,
+      ...initialData.settingsByProduct,
+    }));
+  }, [initialData.settingsByProduct]);
+
+  // Append next 10 products when paginationFetcher resolves
+  useEffect(() => {
+    if (!paginationFetcher.data || paginationFetcher.state !== "idle") return;
+
+    const incoming = paginationFetcher.data.products || [];
+    setItems((prev) => {
+      const existingIds = new Set(prev.map((p) => p.id));
+      const uniqueNext = incoming.filter((p) => !existingIds.has(p.id));
+      return [...prev, ...uniqueNext];
+    });
+    setSettingsMap((prev) => ({
+      ...prev,
+      ...paginationFetcher.data!.settingsByProduct,
+    }));
+    setPageInfo(paginationFetcher.data.pageInfo);
+  }, [paginationFetcher.data, paginationFetcher.state]);
+
+  // Trigger next page fetch when scrolling reaches the bottom sentinel
+  useEffect(() => {
+    const sentinel = sentinelRef.current;
+    const root = scrollContainerRef.current;
+    if (!sentinel || !pageInfo.hasNextPage) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const first = entries[0];
+        if (
+          first?.isIntersecting &&
+          pageInfo.hasNextPage &&
+          pageInfo.endCursor &&
+          paginationFetcher.state === "idle"
+        ) {
+          paginationFetcher.load(
+            `/admin/products?cursor=${encodeURIComponent(pageInfo.endCursor)}`,
+          );
+        }
+      },
+      {
+        root,
+        rootMargin: "150px",
+        threshold: 0.1,
+      },
+    );
+
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [pageInfo, paginationFetcher]);
 
   return (
     <BlockStack gap="400">
-      <Text variant="headingLg" as="h2">Products configuration</Text>
-      <Text variant="bodyMd" as="p" tone="subdued">
-        Select which products are Revup products and configure referral commission percentages.
-      </Text>
-      <BlockStack gap="400">
-        {products.map((product) => {
-          const setting = settingsByProduct[product.id];
-          return <ProductSettingsForm key={product.id} product={product} setting={setting} />;
-        })}
-        {products.length === 0 && (
-          <Card>
-            <Text variant="bodyMd" as="p" tone="subdued">No products found in your Shopify store.</Text>
-          </Card>
-        )}
+      <BlockStack gap="100">
+        <Text variant="headingLg" as="h2">
+          Products configuration
+        </Text>
+        <Text variant="bodyMd" as="p" tone="subdued">
+          Select which products are Revup products and configure referral
+          commission percentages.
+        </Text>
       </BlockStack>
+
+      <div
+        ref={scrollContainerRef}
+        style={{
+          maxHeight: "70vh",
+          overflowY: "auto",
+          paddingRight: "4px",
+        }}
+      >
+        <BlockStack gap="400">
+          {items.map((product) => (
+            <ProductSettingsForm
+              key={product.id}
+              product={product}
+              setting={settingsMap[product.id]}
+            />
+          ))}
+
+          {items.length === 0 && (
+            <Card>
+              <Text variant="bodyMd" as="p" tone="subdued">
+                No products found in your Shopify store.
+              </Text>
+            </Card>
+          )}
+
+          {/* Bottom scroll sentinel */}
+          <div ref={sentinelRef} style={{ height: "1px" }} />
+
+          {paginationFetcher.state === "loading" && (
+            <Box padding="400">
+              <InlineStack align="center" gap="200">
+                <Spinner size="small" />
+                <Text variant="bodySm" tone="subdued" as="span">
+                  Loading more products...
+                </Text>
+              </InlineStack>
+            </Box>
+          )}
+
+          {!pageInfo.hasNextPage && items.length > 0 && (
+            <Box paddingBlockEnd="400">
+              <InlineStack align="center">
+                <Text variant="bodySm" tone="subdued" as="span">
+                  Showing all {items.length} products
+                </Text>
+              </InlineStack>
+            </Box>
+          )}
+        </BlockStack>
+      </div>
     </BlockStack>
   );
 }
@@ -85,29 +221,35 @@ function ProductSettingsForm({
     throughoutCommissionPct: number;
   };
 }) {
+  const saveFetcher = useFetcher();
   const [isRevup, setIsRevup] = useState(Boolean(setting?.isRevup));
   const [total, setTotal] = useState(String(setting?.totalCommissionPct || 0));
-  const [direct, setDirect] = useState(String(setting?.directCommissionPct || 0));
-  const [throughout, setThroughout] = useState(String(setting?.throughoutCommissionPct || 0));
-  
-  const navigation = useNavigation();
-  const isSaving = navigation.state === "submitting";
+  const [direct, setDirect] = useState(
+    String(setting?.directCommissionPct || 0),
+  );
+  const [throughout, setThroughout] = useState(
+    String(setting?.throughoutCommissionPct || 0),
+  );
+
+  const isSaving = saveFetcher.state !== "idle";
 
   const totalNum = Number(total) || 0;
   const directNum = Number(direct) || 0;
   const throughoutNum = Number(throughout) || 0;
-  const showWarning = isRevup && (directNum + throughoutNum > totalNum);
+  const showWarning = isRevup && directNum + throughoutNum > totalNum;
 
   return (
     <Card>
-      <Form method="post">
+      <saveFetcher.Form method="post">
         <input type="hidden" name="productGid" value={product.id} />
         <input type="hidden" name="productTitle" value={product.title} />
         <input type="hidden" name="isRevup" value={String(isRevup)} />
 
         <BlockStack gap="400">
-          <Text variant="headingMd" as="h3">{product.title}</Text>
-          
+          <Text variant="headingMd" as="h3">
+            {product.title}
+          </Text>
+
           <Checkbox
             label="Is this a Revup product?"
             checked={isRevup}
@@ -165,8 +307,10 @@ function ProductSettingsForm({
               {showWarning && (
                 <Banner tone="warning">
                   <p>
-                    <strong>Warning:</strong> The sum of Direct ({direct}%) and Throughout ({throughout}%) commission exceeds the Total commission ({total}%).
-                    Saving will automatically increase the total commission to {directNum + throughoutNum}%.
+                    <strong>Warning:</strong> The sum of Direct ({direct}%) and
+                    Throughout ({throughout}%) commission exceeds the Total
+                    commission ({total}%). Saving will automatically increase
+                    the total commission to {directNum + throughoutNum}%.
                   </p>
                 </Banner>
               )}
@@ -179,7 +323,7 @@ function ProductSettingsForm({
             </Button>
           </InlineStack>
         </BlockStack>
-      </Form>
+      </saveFetcher.Form>
     </Card>
   );
 }

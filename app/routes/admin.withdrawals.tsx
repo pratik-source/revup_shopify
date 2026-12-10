@@ -1,5 +1,10 @@
 import type { ActionFunctionArgs, LoaderFunctionArgs } from "@remix-run/node";
-import { Form, useLoaderData, useNavigation } from "@remix-run/react";
+import {
+  Form,
+  useLoaderData,
+  useNavigation,
+  useSearchParams,
+} from "@remix-run/react";
 import { authenticate } from "../shopify.server";
 import prisma from "../db.server";
 import { formatMoney } from "../utils/money";
@@ -12,20 +17,38 @@ import {
   Badge,
   Button,
   Box,
+  InlineStack,
+  Select,
 } from "@shopify/polaris";
+
+const ALLOWED_LIMITS = [10, 20, 50, 75, 100, 200, 500];
 
 export async function loader({ request }: LoaderFunctionArgs) {
   const { admin, session } = await authenticate.admin(request);
+  const url = new URL(request.url);
+
+  const requestedLimit = Number(url.searchParams.get("limit")) || 10;
+  const limit = ALLOWED_LIMITS.includes(requestedLimit) ? requestedLimit : 10;
+  const requestedPage = Math.max(1, Number(url.searchParams.get("page")) || 1);
+
+  const totalCount = await prisma.withdrawal.count({
+    where: { shop: session.shop },
+  });
+
+  const totalPages = Math.max(1, Math.ceil(totalCount / limit));
+  const page = Math.min(requestedPage, totalPages);
+
   const withdrawals = await prisma.withdrawal.findMany({
     where: { shop: session.shop },
     orderBy: { requestedAt: "desc" },
-    take: 300,
+    skip: (page - 1) * limit,
+    take: limit,
   });
 
   const customerIds = [...new Set(withdrawals.map((item) => item.customerId))];
   const customerMap = await getCustomers(admin, customerIds);
 
-  return { withdrawals, customerMap };
+  return { withdrawals, customerMap, page, limit, totalCount, totalPages };
 }
 
 export async function action({ request }: ActionFunctionArgs) {
@@ -42,7 +65,9 @@ export async function action({ request }: ActionFunctionArgs) {
 }
 
 export default function Withdrawals() {
-  const { withdrawals, customerMap } = useLoaderData<typeof loader>();
+  const { withdrawals, customerMap, page, limit, totalCount, totalPages } =
+    useLoaderData<typeof loader>();
+  const [searchParams, setSearchParams] = useSearchParams();
   const navigation = useNavigation();
   const isSubmitting = navigation.state === "submitting";
 
@@ -50,6 +75,16 @@ export default function Withdrawals() {
     singular: "withdrawal request",
     plural: "withdrawal requests",
   };
+
+  function updatePagination(nextPage: number, nextLimit: number) {
+    const next = new URLSearchParams(searchParams);
+    next.set("page", String(nextPage));
+    next.set("limit", String(nextLimit));
+    setSearchParams(next);
+  }
+
+  const startItem = totalCount === 0 ? 0 : (page - 1) * limit + 1;
+  const endItem = Math.min(page * limit, totalCount);
 
   const rowMarkup = withdrawals.map((row, index) => {
     const customer = customerMap[row.customerId] || {
@@ -95,13 +130,15 @@ export default function Withdrawals() {
           {new Date(row.requestedAt).toLocaleString()}
         </IndexTable.Cell>
         <IndexTable.Cell>
-          <Badge tone={row.status === "processed" ? "success" : "attention"}>
-            {row.status === "processed" ? "Processed" : "Requested"}
-          </Badge>
-        </IndexTable.Cell>
-        <IndexTable.Cell>
           {row.status === "processed" ? (
-            <Badge tone="success">Processed</Badge>
+            <BlockStack gap="100">
+              <Badge tone="success">Processed</Badge>
+              {row.processedAt && (
+                <Text variant="bodySm" tone="subdued" as="span">
+                  {new Date(row.processedAt).toLocaleDateString()}
+                </Text>
+              )}
+            </BlockStack>
           ) : (
             <Form method="post">
               <input type="hidden" name="id" value={row.id} />
@@ -122,12 +159,26 @@ export default function Withdrawals() {
 
   return (
     <BlockStack gap="400">
-      <Text variant="headingLg" as="h2">
-        Withdraw Requests
-      </Text>
-      <Text variant="bodyMd" as="p" tone="subdued">
-        Manage payout requests submitted by storefront referrers.
-      </Text>
+      <InlineStack align="space-between" blockAlign="center">
+        <BlockStack gap="100">
+          <Text variant="headingLg" as="h2">
+            Withdraw Requests
+          </Text>
+          <Text variant="bodyMd" as="p" tone="subdued">
+            Manage payout requests submitted by storefront referrers.
+          </Text>
+        </BlockStack>
+        <Select
+          label="Rows per page"
+          labelInline
+          options={ALLOWED_LIMITS.map((val) => ({
+            label: String(val),
+            value: String(val),
+          }))}
+          value={String(limit)}
+          onChange={(val) => updatePagination(1, Number(val))}
+        />
+      </InlineStack>
 
       <Card padding="0">
         <IndexTable
@@ -139,9 +190,15 @@ export default function Withdrawals() {
             { title: "Amount" },
             { title: "Date" },
             { title: "Status" },
-            { title: "Action" },
           ]}
           selectable={false}
+          pagination={{
+            hasPrevious: page > 1,
+            onPrevious: () => updatePagination(page - 1, limit),
+            hasNext: page < totalPages,
+            onNext: () => updatePagination(page + 1, limit),
+            label: `${startItem}-${endItem} of ${totalCount} (Page ${page} of ${totalPages})`,
+          }}
         >
           {rowMarkup}
         </IndexTable>
