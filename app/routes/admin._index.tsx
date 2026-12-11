@@ -1,5 +1,6 @@
-import type { LoaderFunctionArgs } from "@remix-run/node";
-import { useLoaderData } from "@remix-run/react";
+import type { ActionFunctionArgs, LoaderFunctionArgs } from "@remix-run/node";
+import { json } from "@remix-run/node";
+import { useFetcher, useLoaderData } from "@remix-run/react";
 import { authenticate } from "../shopify.server";
 import prisma from "../db.server";
 import { formatMoney } from "../utils/money";
@@ -32,6 +33,11 @@ interface MenuNode {
   items: MenuItemNode[];
 }
 
+interface CheckoutProfileNode {
+  id: string;
+  isPublished: boolean;
+}
+
 export async function loader({ request }: LoaderFunctionArgs) {
   const { admin, session } = await authenticate.admin(request);
   const apiKey = process.env.SHOPIFY_API_KEY || "";
@@ -47,9 +53,13 @@ export async function loader({ request }: LoaderFunctionArgs) {
     }),
     admin.graphql(`
       #graphql
-      query ShopCurrency {
+      query ShopCurrencyAndSetup {
         shop {
+          id
           currencyCode
+          checkoutPageEnabled: metafield(namespace: "revup_setup", key: "checkout_page_enabled") {
+            value
+          }
         }
       }
     `),
@@ -62,7 +72,9 @@ export async function loader({ request }: LoaderFunctionArgs) {
 
   let step1Done = false;
   let step2Done = false;
+  const step3Done = shopJson?.data?.shop?.checkoutPageEnabled?.value === "true";
   let customerAccountMenuUrl = `https://admin.shopify.com/store/${storeHandle}/content/menus`;
+  let checkoutSettingsUrl = `https://admin.shopify.com/store/${storeHandle}/settings/checkout`;
 
   try {
     const setupRes = await admin.graphql(`
@@ -162,6 +174,31 @@ export async function loader({ request }: LoaderFunctionArgs) {
     console.warn("[REVUP SETUP STATUS QUERY SKIPPED]", err);
   }
 
+  try {
+    const profileRes = await admin.graphql(`
+      #graphql
+      query PublishedCheckoutProfile {
+        checkoutProfiles(first: 10) {
+          nodes {
+            id
+            isPublished
+          }
+        }
+      }
+    `);
+    const profileJson = await profileRes.json();
+    const profiles: CheckoutProfileNode[] =
+      profileJson?.data?.checkoutProfiles?.nodes || [];
+    const publishedProfile = profiles.find((p) => p.isPublished) || profiles[0];
+    const numericProfileId = publishedProfile?.id?.split("/").pop();
+
+    if (numericProfileId) {
+      checkoutSettingsUrl = `https://admin.shopify.com/store/${storeHandle}/settings/checkout/editor/profiles/${numericProfileId}?page=order-list&block=orderListSection`;
+    }
+  } catch {
+    // Falls back to /settings/checkout if read_checkout_branding_settings scope is not granted
+  }
+
   return {
     products,
     total,
@@ -170,17 +207,73 @@ export async function loader({ request }: LoaderFunctionArgs) {
     storeHandle,
     apiKey,
     customerAccountMenuUrl,
+    checkoutSettingsUrl,
     step1Done,
     step2Done,
+    step3Done,
   };
+}
+
+export async function action({ request }: ActionFunctionArgs) {
+  const { admin } = await authenticate.admin(request);
+  const formData = await request.formData();
+  const intent = formData.get("intent");
+
+  if (intent === "CONFIRM_CHECKOUT_PAGE") {
+    const shopIdRes = await admin.graphql(`
+      #graphql
+      query GetShopId {
+        shop {
+          id
+        }
+      }
+    `);
+    const shopIdJson = await shopIdRes.json();
+    const shopId = shopIdJson?.data?.shop?.id;
+
+    if (shopId) {
+      await admin.graphql(
+        `
+        #graphql
+        mutation SaveCheckoutSetupFlag($metafields: [MetafieldsSetInput!]!) {
+          metafieldsSet(metafields: $metafields) {
+            userErrors {
+              field
+              message
+            }
+          }
+        }
+      `,
+        {
+          variables: {
+            metafields: [
+              {
+                ownerId: shopId,
+                namespace: "revup_setup",
+                key: "checkout_page_enabled",
+                type: "boolean",
+                value: "true",
+              },
+            ],
+          },
+        },
+      );
+    }
+  }
+
+  return json({ ok: true });
 }
 
 export default function Dashboard() {
   const data = useLoaderData<typeof loader>();
+  const fetcher = useFetcher();
 
   const blockHandle = "revup-share";
   const themeEditorUrl = `https://admin.shopify.com/store/${data.storeHandle}/themes/current/editor?template=product&addAppBlockId=${data.apiKey}/${blockHandle}`;
-  const isSetupComplete = data.step1Done && data.step2Done;
+  const isStep3Done =
+    data.step3Done ||
+    fetcher.formData?.get("intent") === "CONFIRM_CHECKOUT_PAGE";
+  const isSetupComplete = data.step1Done && data.step2Done && isStep3Done;
 
   return (
     <BlockStack gap="500">
@@ -188,10 +281,10 @@ export default function Dashboard() {
         <Banner title="Quick Storefront Setup" tone="info">
           <BlockStack gap="300">
             <Text variant="bodyMd" as="p">
-              Complete these two steps so customers can share products and view
-              their Rewards &amp; Earnings dashboard:
+              Complete these three steps so customers can share products and
+              view their Rewards &amp; Earnings dashboard:
             </Text>
-            <InlineStack gap="300">
+            <InlineStack gap="300" wrap>
               <Button
                 url={data.step1Done ? undefined : themeEditorUrl}
                 target={data.step1Done ? undefined : "_top"}
@@ -212,7 +305,43 @@ export default function Dashboard() {
                   ? "2. Rewards Menu Added"
                   : "2. Add Rewards Menu to Customer Accounts"}
               </Button>
+              <Button
+                url={isStep3Done ? undefined : data.checkoutSettingsUrl}
+                target={isStep3Done ? undefined : "_top"}
+                disabled={isStep3Done}
+                icon={isStep3Done ? CheckCircleIcon : undefined}
+              >
+                {isStep3Done
+                  ? "3. Customer Portal Page Activated"
+                  : "3. Activate Page in Checkout Configuration"}
+              </Button>
             </InlineStack>
+            {!isStep3Done && (
+              <InlineStack gap="300" blockAlign="center">
+                <Text variant="bodySm" as="span" tone="subdued">
+                  In{" "}
+                  <strong>
+                    Settings → Checkout → Configurations → Customize → Order
+                    Status Page → Click Main Content → Add Page → Save
+                  </strong>
+                  , click <strong>Add page</strong> on the Revup Social prompt
+                  and save.
+                </Text>
+                <Button
+                  size="slim"
+                  variant="plain"
+                  loading={fetcher.state !== "idle"}
+                  onClick={() =>
+                    fetcher.submit(
+                      { intent: "CONFIRM_CHECKOUT_PAGE" },
+                      { method: "post" },
+                    )
+                  }
+                >
+                  Mark Step 3 as done
+                </Button>
+              </InlineStack>
+            )}
           </BlockStack>
         </Banner>
       )}
